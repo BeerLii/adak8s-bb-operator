@@ -1,0 +1,308 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package bitbucket
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCreateReviewerGroup(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST, got %s", r.Method)
+		}
+		expectedPath := "/rest/api/1.0/projects/PROJ/repos/my-repo/settings/reviewer-groups"
+		if r.URL.Path != expectedPath {
+			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
+		}
+
+		var reqBody ReviewerGroup
+		if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
+			t.Fatalf("failed to decode request body: %v", err)
+		}
+		if reqBody.Name != "test-group" {
+			t.Errorf("expected group name 'test-group', got %q", reqBody.Name)
+		}
+
+		resp := ReviewerGroup{
+			ID:   1,
+			Name: reqBody.Name,
+			Users: reqBody.Users,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	group := &ReviewerGroup{
+		Name: "test-group",
+		Users: []ReviewerUser{
+			{Name: "user1"},
+			{Name: "user2"},
+		},
+	}
+
+	created, err := client.CreateReviewerGroup(context.Background(), "PROJ", "my-repo", group)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if created.ID != 1 {
+		t.Errorf("expected ID 1, got %d", created.ID)
+	}
+	if created.Name != "test-group" {
+		t.Errorf("expected name 'test-group', got %q", created.Name)
+	}
+}
+
+func TestDeleteReviewerGroup(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			t.Errorf("expected DELETE, got %s", r.Method)
+		}
+		expectedPath := "/rest/api/1.0/projects/PROJ/repos/my-repo/settings/reviewer-groups/42"
+		if r.URL.Path != expectedPath {
+			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	err := client.DeleteReviewerGroup(context.Background(), "PROJ", "my-repo", 42)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestGetReviewerGroupNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	group, err := client.GetReviewerGroup(context.Background(), "PROJ", "my-repo", 999)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if group != nil {
+		t.Errorf("expected nil group for not found, got %+v", group)
+	}
+}
+
+func TestCreateDefaultReviewerCondition(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST, got %s", r.Method)
+		}
+
+		var reqBody DefaultReviewerCondition
+		if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
+			t.Fatalf("failed to decode request body: %v", err)
+		}
+
+		resp := reqBody
+		resp.ID = 10
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	condition := &DefaultReviewerCondition{
+		SourceMatcher: RefMatcher{
+			ID:   "any",
+			Type: RefMatcherType{ID: "ANY_REF"},
+		},
+		TargetMatcher: RefMatcher{
+			ID:   "refs/heads/main",
+			Type: RefMatcherType{ID: "BRANCH"},
+		},
+		Reviewers: []ReviewerRef{
+			{ID: 1},
+		},
+		RequiredApprovals: 1,
+	}
+
+	created, err := client.CreateDefaultReviewerCondition(context.Background(), "PROJ", "my-repo", condition)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if created.ID != 10 {
+		t.Errorf("expected ID 10, got %d", created.ID)
+	}
+}
+
+func TestProjectLevelReviewerGroupPath(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expectedPath := "/rest/api/1.0/projects/PROJ/settings/reviewer-groups"
+		if r.URL.Path != expectedPath {
+			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
+		}
+		resp := ReviewerGroup{ID: 1, Name: "project-group"}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	_, err := client.CreateReviewerGroup(context.Background(), "PROJ", "", &ReviewerGroup{Name: "project-group"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestBearerTokenAuth(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if auth != "Bearer my-secret-token" {
+			t.Errorf("expected Bearer token header, got %q", auth)
+		}
+		resp := ReviewerGroup{ID: 1, Name: "token-group"}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewClientWithConfig(ClientConfig{
+		BaseURL: server.URL + "/",
+		Token:   "my-secret-token",
+	})
+	_, err := client.CreateReviewerGroup(context.Background(), "PROJ", "repo", &ReviewerGroup{Name: "token-group"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestFindReviewerGroupByNamePaginated(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		start := r.URL.Query().Get("start")
+		if start == "" || start == "0" {
+			json.NewEncoder(w).Encode(map[string]any{
+				"size":          1,
+				"limit":         100,
+				"start":         0,
+				"isLastPage":    false,
+				"nextPageStart": 1,
+				"values": []ReviewerGroup{
+					{ID: 10, Name: "other-group"},
+				},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"size":       1,
+			"limit":      100,
+			"start":      1,
+			"isLastPage": true,
+			"values": []ReviewerGroup{
+				{ID: 42, Name: "tenant-alpha", Users: []ReviewerUser{{Name: "alice"}}},
+			},
+		})
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	group, err := client.FindReviewerGroupByName(context.Background(), "PROJ", "repo", "tenant-alpha")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if group == nil || group.ID != 42 {
+		t.Fatalf("expected group ID 42, got %+v", group)
+	}
+
+	missing, err := client.FindReviewerGroupByName(context.Background(), "PROJ", "repo", "non-existent")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if missing != nil {
+		t.Fatalf("expected nil for missing group, got %+v", missing)
+	}
+}
+
+func TestCheckUserProjectPermission(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/rest/api/1.0/users/alice", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(User{ID: 1, Name: "alice", Slug: "alice"})
+	})
+	mux.HandleFunc("/rest/api/1.0/users/bob", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(User{ID: 2, Name: "bob", Slug: "bob"})
+	})
+	mux.HandleFunc("/rest/api/1.0/users/ghost", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(Project{Key: "PROJ", Name: "Project", Public: false})
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/permissions/users", func(w http.ResponseWriter, r *http.Request) {
+		filter := r.URL.Query().Get("filter")
+		var values []UserPermission
+		if filter == "alice" {
+			values = append(values, UserPermission{User: User{ID: 1, Name: "alice", Slug: "alice"}, Permission: "PROJECT_WRITE"})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"isLastPage": true, "values": values})
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/permissions/users", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"isLastPage": true, "values": []UserPermission{}})
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/permissions/groups", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"isLastPage": true, "values": []GroupPermission{}})
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/permissions/groups", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"isLastPage": true, "values": []GroupPermission{}})
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+
+	// Alice has direct project permission
+	res, err := client.CheckUserProjectPermission(context.Background(), "PROJ", "repo", "alice")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.HasPermission || res.User == nil || res.User.ID != 1 {
+		t.Errorf("expected alice to have permission, got %+v", res)
+	}
+
+	// Bob exists but lacks project permission
+	res, err = client.CheckUserProjectPermission(context.Background(), "PROJ", "repo", "bob")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.HasPermission {
+		t.Errorf("expected bob to lack permission, got %+v", res)
+	}
+
+	// Ghost does not exist
+	res, err = client.CheckUserProjectPermission(context.Background(), "PROJ", "repo", "ghost")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.HasPermission {
+		t.Errorf("expected ghost to lack permission, got %+v", res)
+	}
+}

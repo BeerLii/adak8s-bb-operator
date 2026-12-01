@@ -1,0 +1,854 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+    control-plane: controller-manager
+  name: adak8s-bb-operator-system
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: bitbucketdefaultreviewers.bitbucket.ada.com
+spec:
+  group: bitbucket.ada.com
+  names:
+    kind: BitbucketDefaultReviewer
+    listKind: BitbucketDefaultReviewerList
+    plural: bitbucketdefaultreviewers
+    shortNames:
+    - bdr
+    singular: bitbucketdefaultreviewer
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.projectKey
+      name: Project
+      type: string
+    - jsonPath: .spec.repositorySlug
+      name: Repository
+      type: string
+    - jsonPath: .spec.sourceMatcher.id
+      name: Source
+      type: string
+    - jsonPath: .spec.targetMatcher.id
+      name: Target
+      type: string
+    - jsonPath: .status.conditionID
+      name: Condition ID
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          BitbucketDefaultReviewer is the Schema for the bitbucketdefaultreviewers API.
+          It manages a default reviewer condition/rule in Bitbucket Data Center.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of BitbucketDefaultReviewer
+            properties:
+              projectKey:
+                description: projectKey is the Bitbucket project key.
+                minLength: 1
+                type: string
+              repositorySlug:
+                description: repositorySlug is the Bitbucket repository slug.
+                minLength: 1
+                type: string
+              requiredApprovals:
+                default: 0
+                description: |-
+                  requiredApprovals is the number of required approvals for pull requests
+                  matching this condition. Defaults to 0 (all reviewers are optional).
+                minimum: 0
+                type: integer
+              reviewerGroups:
+                description: |-
+                  reviewerGroups is a list of references to BitbucketReviewerGroup CRs.
+                  The reviewer group IDs from these CRs will be used in the default reviewer rule.
+                items:
+                  description: ReviewerGroupRef references a BitbucketReviewerGroup
+                    CR in the same namespace.
+                  properties:
+                    name:
+                      description: name is the name of the BitbucketReviewerGroup
+                        CR in the same namespace.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+              reviewers:
+                description: reviewers is a list of Bitbucket usernames to add as
+                  individual default reviewers.
+                items:
+                  type: string
+                type: array
+              sourceMatcher:
+                description: sourceMatcher defines which source branches trigger this
+                  default reviewer rule.
+                properties:
+                  id:
+                    description: |-
+                      id is the branch matcher identifier. Use "any" for ANY_REF type,
+                      or a ref pattern like "refs/heads/main" for BRANCH type,
+                      or a pattern like "release/**" for PATTERN type.
+                    type: string
+                  type:
+                    description: type is the matcher type.
+                    enum:
+                    - ANY_REF
+                    - BRANCH
+                    - PATTERN
+                    - MODEL_CATEGORY
+                    - MODEL_BRANCH
+                    type: string
+                required:
+                - id
+                - type
+                type: object
+              targetMatcher:
+                description: targetMatcher defines which target branches trigger this
+                  default reviewer rule.
+                properties:
+                  id:
+                    description: |-
+                      id is the branch matcher identifier. Use "any" for ANY_REF type,
+                      or a ref pattern like "refs/heads/main" for BRANCH type,
+                      or a pattern like "release/**" for PATTERN type.
+                    type: string
+                  type:
+                    description: type is the matcher type.
+                    enum:
+                    - ANY_REF
+                    - BRANCH
+                    - PATTERN
+                    - MODEL_CATEGORY
+                    - MODEL_BRANCH
+                    type: string
+                required:
+                - id
+                - type
+                type: object
+            required:
+            - projectKey
+            - repositorySlug
+            - sourceMatcher
+            - targetMatcher
+            type: object
+          status:
+            description: status defines the observed state of BitbucketDefaultReviewer
+            properties:
+              conditionID:
+                description: conditionID is the ID of the default reviewer condition
+                  in Bitbucket Data Center.
+                format: int64
+                type: integer
+              conditions:
+                description: conditions represent the current state of the BitbucketDefaultReviewer
+                  resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              lastSyncedTime:
+                description: lastSyncedTime is the last time the resource was successfully
+                  synced with Bitbucket.
+                format: date-time
+                type: string
+              observedGeneration:
+                description: observedGeneration is the most recent generation observed
+                  by the controller.
+                format: int64
+                type: integer
+              resolvedReviewerGroupIDs:
+                description: resolvedReviewerGroupIDs is the list of reviewer group
+                  IDs resolved from the reviewerGroups refs.
+                items:
+                  format: int64
+                  type: integer
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: bitbucketreviewergroups.bitbucket.ada.com
+spec:
+  group: bitbucket.ada.com
+  names:
+    kind: BitbucketReviewerGroup
+    listKind: BitbucketReviewerGroupList
+    plural: bitbucketreviewergroups
+    shortNames:
+    - brg
+    singular: bitbucketreviewergroup
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.projectKey
+      name: Project
+      type: string
+    - jsonPath: .spec.repositorySlug
+      name: Repository
+      type: string
+    - jsonPath: .spec.name
+      name: Group Name
+      type: string
+    - jsonPath: .status.reviewerGroupID
+      name: Group ID
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          BitbucketReviewerGroup is the Schema for the bitbucketreviewergroups API.
+          It manages a reviewer group in Bitbucket Data Center, ensuring the group
+          and its members are synchronized with the desired state.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of BitbucketReviewerGroup
+            properties:
+              name:
+                description: name is the display name of the reviewer group in Bitbucket.
+                minLength: 1
+                type: string
+              projectKey:
+                description: projectKey is the Bitbucket project key where the reviewer
+                  group will be created.
+                minLength: 1
+                type: string
+              repositorySlug:
+                description: |-
+                  repositorySlug is the Bitbucket repository slug. If empty, the reviewer group
+                  will be created at the project level.
+                type: string
+              users:
+                description: users is the list of Bitbucket usernames that should
+                  be members of this reviewer group.
+                items:
+                  type: string
+                type: array
+            required:
+            - name
+            - projectKey
+            type: object
+          status:
+            description: status defines the observed state of BitbucketReviewerGroup
+            properties:
+              conditions:
+                description: conditions represent the current state of the BitbucketReviewerGroup
+                  resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              lastSyncedTime:
+                description: lastSyncedTime is the last time the resource was successfully
+                  synced with Bitbucket.
+                format: date-time
+                type: string
+              observedGeneration:
+                description: observedGeneration is the most recent generation observed
+                  by the controller.
+                format: int64
+                type: integer
+              reviewerGroupID:
+                description: reviewerGroupID is the ID of the reviewer group in Bitbucket
+                  Data Center.
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-controller-manager
+  namespace: adak8s-bb-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-leader-election-role
+  namespace: adak8s-bb-operator-system
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucketdefaultreviewer-admin-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers
+  verbs:
+  - '*'
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucketdefaultreviewer-editor-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucketdefaultreviewer-viewer-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucketreviewergroup-admin-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketreviewergroups
+  verbs:
+  - '*'
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketreviewergroups/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucketreviewergroup-editor-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketreviewergroups
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketreviewergroups/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucketreviewergroup-viewer-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketreviewergroups
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketreviewergroups/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: adak8s-bb-operator-manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers
+  - bitbucketreviewergroups
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers/finalizers
+  - bitbucketreviewergroups/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketdefaultreviewers/status
+  - bitbucketreviewergroups/status
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: adak8s-bb-operator-metrics-auth-role
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: adak8s-bb-operator-metrics-reader
+rules:
+- nonResourceURLs:
+  - /metrics
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-leader-election-rolebinding
+  namespace: adak8s-bb-operator-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: adak8s-bb-operator-leader-election-role
+subjects:
+- kind: ServiceAccount
+  name: adak8s-bb-operator-controller-manager
+  namespace: adak8s-bb-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-manager-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: adak8s-bb-operator-manager-role
+subjects:
+- kind: ServiceAccount
+  name: adak8s-bb-operator-controller-manager
+  namespace: adak8s-bb-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: adak8s-bb-operator-metrics-auth-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: adak8s-bb-operator-metrics-auth-role
+subjects:
+- kind: ServiceAccount
+  name: adak8s-bb-operator-controller-manager
+  namespace: adak8s-bb-operator-system
+---
+apiVersion: v1
+data:
+  BITBUCKET_INSECURE_SKIP_VERIFY: "false"
+  BITBUCKET_TIMEOUT: 30s
+  BITBUCKET_URL: https://bitbucket.example.com
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucket-config
+  namespace: adak8s-bb-operator-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+  name: adak8s-bb-operator-bitbucket-credentials
+  namespace: adak8s-bb-operator-system
+stringData:
+  BITBUCKET_TOKEN: your-bitbucket-http-access-token
+type: Opaque
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+    control-plane: controller-manager
+  name: adak8s-bb-operator-controller-manager-metrics-service
+  namespace: adak8s-bb-operator-system
+spec:
+  ports:
+  - name: https
+    port: 8443
+    protocol: TCP
+    targetPort: 8443
+  selector:
+    app.kubernetes.io/name: adak8s-bb-operator
+    control-plane: controller-manager
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: adak8s-bb-operator
+    control-plane: controller-manager
+  name: adak8s-bb-operator-controller-manager
+  namespace: adak8s-bb-operator-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: adak8s-bb-operator
+      control-plane: controller-manager
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: manager
+      labels:
+        app.kubernetes.io/name: adak8s-bb-operator
+        control-plane: controller-manager
+    spec:
+      containers:
+      - args:
+        - --metrics-bind-address=:8443
+        - --leader-elect
+        - --health-probe-bind-address=:8081
+        command:
+        - /manager
+        envFrom:
+        - configMapRef:
+            name: adak8s-bb-operator-bitbucket-config
+        - secretRef:
+            name: adak8s-bb-operator-bitbucket-credentials
+        image: controller:latest
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: manager
+        ports:
+        - containerPort: 8081
+          name: health
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 500m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts: []
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: adak8s-bb-operator-controller-manager
+      terminationGracePeriodSeconds: 10
+      volumes: []

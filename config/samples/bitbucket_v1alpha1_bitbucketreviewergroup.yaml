@@ -1,0 +1,21 @@
+# Sample: Create a reviewer group for a tenant
+apiVersion: bitbucket.ada.com/v1alpha1
+kind: BitbucketReviewerGroup
+metadata:
+  name: tenant-alpha-reviewers
+  namespace: default
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+    tenant: alpha
+spec:
+  # The Bitbucket project key
+  projectKey: "MYPROJECT"
+  # Optional: set repositorySlug for repo-level group, leave empty for project-level
+  repositorySlug: "my-repo"
+  # The name of the reviewer group in Bitbucket
+  name: "Tenant Alpha Reviewers"
+  # List of Bitbucket usernames to include in the group
+  users:
+    - "john.doe"
+    - "jane.smith"
+    - "bob.wilson"

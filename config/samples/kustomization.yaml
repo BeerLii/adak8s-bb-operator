@@ -1,0 +1,5 @@
+## Append samples of your project ##
+resources:
+- bitbucket_v1alpha1_bitbucketreviewergroup.yaml
+- bitbucket_v1alpha1_bitbucketdefaultreviewer.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

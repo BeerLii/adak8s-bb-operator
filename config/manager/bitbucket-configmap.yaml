@@ -1,0 +1,13 @@
+# Bitbucket Data Center non-sensitive configuration
+# Modify these values to match your Bitbucket Data Center environment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bitbucket-config
+  namespace: system
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+data:
+  BITBUCKET_URL: "https://bitbucket.example.com"
+  BITBUCKET_INSECURE_SKIP_VERIFY: "false"
+  BITBUCKET_TIMEOUT: "30s"

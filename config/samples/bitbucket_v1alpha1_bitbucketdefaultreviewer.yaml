@@ -1,0 +1,29 @@
+# Sample: Create a default reviewer rule referencing a reviewer group
+apiVersion: bitbucket.ada.com/v1alpha1
+kind: BitbucketDefaultReviewer
+metadata:
+  name: tenant-alpha-default-reviewer
+  namespace: default
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+    tenant: alpha
+spec:
+  # The Bitbucket project key
+  projectKey: "MYPROJECT"
+  # The repository slug
+  repositorySlug: "my-repo"
+  # Source branch matcher (any branch)
+  sourceMatcher:
+    id: "any"
+    type: "ANY_REF"
+  # Target branch matcher (main branch)
+  targetMatcher:
+    id: "refs/heads/main"
+    type: "BRANCH"
+  # Reference to BitbucketReviewerGroup CRs (resolved by the operator)
+  reviewerGroups:
+    - name: "tenant-alpha-reviewers"
+  # Optional: individual reviewers (Bitbucket usernames)
+  reviewers: []
+  # Number of required approvals
+  requiredApprovals: 1
