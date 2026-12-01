@@ -1,0 +1,29 @@
+# This rule is not used by the project adak8s-bb-operator itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants read-only access to bitbucket.ada.com resources.
+# This role is intended for users who need visibility into these resources
+# without permissions to modify them. It is ideal for monitoring purposes and limited-access viewing.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: bitbucketprcleanup-viewer-role
+rules:
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketprcleanups
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - bitbucket.ada.com
+  resources:
+  - bitbucketprcleanups/status
+  verbs:
+  - get

@@ -28,9 +28,11 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -74,6 +76,9 @@ func main() {
 	var bitbucketPassword string
 	var bitbucketInsecureSkipVerify bool
 	var bitbucketTimeout time.Duration
+	var prCleanupOnce bool
+	var prCleanupNamespace string
+	var prCleanupName string
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -102,6 +107,9 @@ func main() {
 	flag.StringVar(&bitbucketPassword, "bitbucket-password", "", "The password for Bitbucket Data Center basic authentication (optional if token is set)")
 	flag.BoolVar(&bitbucketInsecureSkipVerify, "bitbucket-insecure-skip-verify", false, "Skip TLS certificate verification when connecting to Bitbucket Data Center")
 	flag.DurationVar(&bitbucketTimeout, "bitbucket-timeout", 30*time.Second, "HTTP request timeout for Bitbucket Data Center API calls")
+	flag.BoolVar(&prCleanupOnce, "pr-cleanup-once", false, "Run a single PR cleanup pass for a BitbucketPRCleanup resource and exit")
+	flag.StringVar(&prCleanupNamespace, "pr-cleanup-namespace", "", "Namespace of the BitbucketPRCleanup resource when --pr-cleanup-once is set")
+	flag.StringVar(&prCleanupName, "pr-cleanup-name", "", "Name of the BitbucketPRCleanup resource when --pr-cleanup-once is set")
 
 	opts := zap.Options{
 		Development: true,
@@ -160,6 +168,28 @@ func main() {
 		InsecureSkipVerify: bitbucketInsecureSkipVerify,
 		Timeout:            bitbucketTimeout,
 	})
+
+	// One-shot Job mode for BitbucketPRCleanup CronJobs
+	if prCleanupOnce {
+		if prCleanupNamespace == "" || prCleanupName == "" {
+			setupLog.Error(nil, "--pr-cleanup-namespace and --pr-cleanup-name are required with --pr-cleanup-once")
+			os.Exit(1)
+		}
+		k8sClient, err := client.New(ctrl.GetConfigOrDie(), client.Options{Scheme: scheme})
+		if err != nil {
+			setupLog.Error(err, "Failed to create Kubernetes client")
+			os.Exit(1)
+		}
+		ctx := ctrl.SetupSignalHandler()
+		if err := controller.RunPRCleanupOnce(ctx, k8sClient, bbClient, types.NamespacedName{
+			Namespace: prCleanupNamespace,
+			Name:      prCleanupName,
+		}); err != nil {
+			setupLog.Error(err, "PR cleanup job failed")
+			os.Exit(1)
+		}
+		return
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -241,6 +271,14 @@ func main() {
 		BitbucketClient: bbClient,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "bitbucketdefaultreviewer")
+		os.Exit(1)
+	}
+	if err := (&controller.BitbucketPRCleanupReconciler{
+		Client:          mgr.GetClient(),
+		Scheme:          mgr.GetScheme(),
+		BitbucketClient: bbClient,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "bitbucketprcleanup")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

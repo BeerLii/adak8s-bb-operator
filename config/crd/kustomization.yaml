@@ -4,6 +4,7 @@
 resources:
 - bases/bitbucket.ada.com_bitbucketreviewergroups.yaml
 - bases/bitbucket.ada.com_bitbucketdefaultreviewers.yaml
+- bases/bitbucket.ada.com_bitbucketprcleanups.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

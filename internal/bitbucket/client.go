@@ -700,3 +700,124 @@ func (c *Client) CheckUserProjectPermission(ctx context.Context, projectKey, rep
 		Reason:        fmt.Sprintf("user does not have permission on Bitbucket project %q", projectKey),
 	}, nil
 }
+
+// --- Pull Request Operations ---
+
+// PullRequestRef represents a branch reference on a Bitbucket pull request.
+type PullRequestRef struct {
+	ID         string `json:"id"`
+	DisplayID  string `json:"displayId"`
+	Repository struct {
+		Slug    string `json:"slug"`
+		Project struct {
+			Key string `json:"key"`
+		} `json:"project"`
+	} `json:"repository"`
+}
+
+// PullRequest represents a Bitbucket Data Center pull request.
+type PullRequest struct {
+	ID          int64          `json:"id"`
+	Version     int            `json:"version"`
+	Title       string         `json:"title"`
+	State       string         `json:"state"`
+	CreatedDate int64          `json:"createdDate"`
+	UpdatedDate int64          `json:"updatedDate"`
+	FromRef     PullRequestRef `json:"fromRef"`
+	ToRef       PullRequestRef `json:"toRef"`
+}
+
+// ListPullRequests lists all pull requests for a repository in the given state (e.g. "OPEN") across all pages.
+func (c *Client) ListPullRequests(ctx context.Context, projectKey, repoSlug, state string) ([]PullRequest, error) {
+	if state == "" {
+		state = "OPEN"
+	}
+	basePath := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/pull-requests",
+		url.PathEscape(projectKey), url.PathEscape(repoSlug))
+
+	var allPRs []PullRequest
+	start := 0
+	for {
+		path := fmt.Sprintf("%s?state=%s&start=%d&limit=100", basePath, url.QueryEscape(state), start)
+		respBody, statusCode, err := c.doRequest(ctx, http.MethodGet, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		if statusCode != http.StatusOK {
+			return nil, fmt.Errorf("failed to list pull requests, status: %d, body: %s", statusCode, string(respBody))
+		}
+
+		var paged PagedResponse
+		if err := json.Unmarshal(respBody, &paged); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal paged PR response: %w", err)
+		}
+
+		var prs []PullRequest
+		if err := json.Unmarshal(paged.Values, &prs); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal pull requests: %w", err)
+		}
+		allPRs = append(allPRs, prs...)
+
+		if paged.IsLastPage || len(prs) == 0 {
+			break
+		}
+		if paged.NextPageStart > start {
+			start = paged.NextPageStart
+		} else {
+			start += len(prs)
+		}
+	}
+
+	return allPRs, nil
+}
+
+// AddPullRequestComment posts a comment on a pull request.
+func (c *Client) AddPullRequestComment(ctx context.Context, projectKey, repoSlug string, prID int64, text string) error {
+	path := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/pull-requests/%d/comments",
+		url.PathEscape(projectKey), url.PathEscape(repoSlug), prID)
+	body := map[string]string{"text": text}
+
+	respBody, statusCode, err := c.doRequest(ctx, http.MethodPost, path, body)
+	if err != nil {
+		return err
+	}
+	if statusCode != http.StatusOK && statusCode != http.StatusCreated {
+		return fmt.Errorf("failed to add comment to PR #%d, status: %d, body: %s", prID, statusCode, string(respBody))
+	}
+	return nil
+}
+
+// DeclinePullRequest declines (closes) a pull request in Bitbucket Data Center.
+func (c *Client) DeclinePullRequest(ctx context.Context, projectKey, repoSlug string, prID int64, version int) error {
+	path := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/pull-requests/%d/decline?version=%d",
+		url.PathEscape(projectKey), url.PathEscape(repoSlug), prID, version)
+	body := map[string]int{"version": version}
+
+	respBody, statusCode, err := c.doRequest(ctx, http.MethodPost, path, body)
+	if err != nil {
+		return err
+	}
+	if statusCode != http.StatusOK {
+		return fmt.Errorf("failed to decline PR #%d, status: %d, body: %s", prID, statusCode, string(respBody))
+	}
+	return nil
+}
+
+// DeleteBranch deletes a branch in a Bitbucket Data Center repository using the branch-utils API.
+func (c *Client) DeleteBranch(ctx context.Context, projectKey, repoSlug, branchRef string) error {
+	path := fmt.Sprintf("/rest/branch-utils/1.0/projects/%s/repos/%s/branches",
+		url.PathEscape(projectKey), url.PathEscape(repoSlug))
+	body := map[string]any{
+		"name":   branchRef,
+		"dryRun": false,
+	}
+
+	respBody, statusCode, err := c.doRequest(ctx, http.MethodDelete, path, body)
+	if err != nil {
+		return err
+	}
+	if statusCode != http.StatusNoContent && statusCode != http.StatusOK && statusCode != http.StatusNotFound {
+		return fmt.Errorf("failed to delete branch %q, status: %d, body: %s", branchRef, statusCode, string(respBody))
+	}
+	return nil
+}

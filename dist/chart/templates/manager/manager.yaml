@@ -89,6 +89,15 @@ spec:
         {{- end }}
         command:
         - /manager
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         envFrom:
         - configMapRef:
             name: {{ include "adak8s-bb-operator.resourceName" (dict "suffix" "bitbucket-config" "context" $) }}

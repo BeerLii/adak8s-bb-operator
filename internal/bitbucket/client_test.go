@@ -306,3 +306,78 @@ func TestCheckUserProjectPermission(t *testing.T) {
 		t.Errorf("expected ghost to lack permission, got %+v", res)
 	}
 }
+
+func TestPullRequestCleanupAPIs(t *testing.T) {
+	declined := false
+	commented := false
+	branchDeleted := false
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/pull-requests", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"isLastPage": true,
+			"values": []map[string]any{
+				{
+					"id":          101,
+					"version":     3,
+					"title":       "tenant-alpha feature",
+					"state":       "OPEN",
+					"createdDate": 1700000000000,
+					"updatedDate": 1700000000000,
+					"fromRef": map[string]any{
+						"id":        "refs/heads/feature/tenant-alpha",
+						"displayId": "feature/tenant-alpha",
+						"repository": map[string]any{
+							"slug":    "repo",
+							"project": map[string]any{"key": "PROJ"},
+						},
+					},
+				},
+			},
+		})
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/101/comments", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			commented = true
+			w.WriteHeader(http.StatusCreated)
+		}
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/101/decline", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Query().Get("version") == "3" {
+			declined = true
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	mux.HandleFunc("/rest/branch-utils/1.0/projects/PROJ/repos/repo/branches", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			branchDeleted = true
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	prs, err := client.ListPullRequests(context.Background(), "PROJ", "repo", "OPEN")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(prs) != 1 || prs[0].ID != 101 || prs[0].FromRef.DisplayID != "feature/tenant-alpha" {
+		t.Fatalf("unexpected PRs: %+v", prs)
+	}
+
+	if err := client.AddPullRequestComment(context.Background(), "PROJ", "repo", 101, "auto-declined"); err != nil {
+		t.Fatalf("unexpected error adding comment: %v", err)
+	}
+	if err := client.DeclinePullRequest(context.Background(), "PROJ", "repo", 101, 3); err != nil {
+		t.Fatalf("unexpected error declining PR: %v", err)
+	}
+	if err := client.DeleteBranch(context.Background(), "PROJ", "repo", prs[0].FromRef.ID); err != nil {
+		t.Fatalf("unexpected error deleting branch: %v", err)
+	}
+
+	if !commented || !declined || !branchDeleted {
+		t.Errorf("expected all cleanup calls, got commented=%v declined=%v branchDeleted=%v", commented, declined, branchDeleted)
+	}
+}

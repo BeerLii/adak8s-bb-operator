@@ -7,15 +7,34 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - pods
+  verbs:
+  - get
+- apiGroups:
+  - ""
+  resources:
   - secrets
   verbs:
   - get
   - list
   - watch
 - apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - bitbucket.ada.com
   resources:
   - bitbucketdefaultreviewers
+  - bitbucketprcleanups
   - bitbucketreviewergroups
   verbs:
   - create
@@ -29,6 +48,7 @@ rules:
   - bitbucket.ada.com
   resources:
   - bitbucketdefaultreviewers/finalizers
+  - bitbucketprcleanups/finalizers
   - bitbucketreviewergroups/finalizers
   verbs:
   - update
@@ -36,6 +56,7 @@ rules:
   - bitbucket.ada.com
   resources:
   - bitbucketdefaultreviewers/status
+  - bitbucketprcleanups/status
   - bitbucketreviewergroups/status
   verbs:
   - get

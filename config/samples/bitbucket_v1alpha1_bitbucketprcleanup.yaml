@@ -1,0 +1,37 @@
+# Sample: Automatically clean up stale PRs whose source branch contains a tenant identifier
+apiVersion: bitbucket.ada.com/v1alpha1
+kind: BitbucketPRCleanup
+metadata:
+  name: tenant-alpha-pr-cleanup
+  namespace: default
+  labels:
+    app.kubernetes.io/name: adak8s-bb-operator
+    tenant: alpha
+spec:
+  # Bitbucket project key & repository slug
+  projectKey: "MYPROJECT"
+  repositorySlug: "my-repo"
+  # Match PRs whose source branch follows drone/D-ADAK8S-*/<tenant>-*
+  sourceBranchPattern: "drone/D-ADAK8S-*/alpha-*"
+  # Match type: Contains (default), Prefix, Glob, or Regex
+  matchType: "Glob"
+  # Decline PRs inactive for more than 7 days (supports "7d", "168h", etc.)
+  maxAge: "7d"
+  # Age basis: UpdatedDate (default) or CreatedDate
+  ageBasis: "UpdatedDate"
+  # Action: Decline (default) or DeclineAndDeleteBranch
+  action: "Decline"
+  # Optional comment posted before declining
+  comment: "Auto-declined by tenant PR cleanup policy due to inactivity."
+  # Cron schedule defining when the cleanup Job runs (e.g. "0 2 * * *" for daily at 02:00)
+  schedule: "0 2 * * *"
+  # Optional time zone for the CronJob schedule
+  timeZone: "Asia/Shanghai"
+  # How long (in seconds) finished cleanup Jobs and their Pods are retained (86400s = 24h)
+  ttlSecondsAfterFinished: 86400
+  # Number of successful/failed Jobs to retain in CronJob history
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # Set dryRun: true to preview matched PRs in status and Job logs without declining them
+  dryRun: false
+  suspend: false
