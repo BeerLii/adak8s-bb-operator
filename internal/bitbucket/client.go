@@ -130,14 +130,15 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body interf
 
 // ReviewerGroup represents a reviewer group in Bitbucket Data Center.
 type ReviewerGroup struct {
-	ID        int64          `json:"id,omitempty"`
-	Name      string         `json:"name"`
-	Reviewers []ReviewerUser `json:"reviewers"`
+	ID    int64          `json:"id,omitempty"`
+	Name  string         `json:"name"`
+	Users []ReviewerUser `json:"users"`
 }
 
 // ReviewerUser represents a user reference in a reviewer group.
 type ReviewerUser struct {
-	Name string `json:"name"`
+	ID   int64  `json:"id,omitempty"`
+	Name string `json:"name,omitempty"`
 }
 
 // PagedResponse represents a paginated response from Bitbucket.

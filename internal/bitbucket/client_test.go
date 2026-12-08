@@ -43,9 +43,9 @@ func TestCreateReviewerGroup(t *testing.T) {
 		}
 
 		resp := ReviewerGroup{
-			ID:        1,
-			Name:      reqBody.Name,
-			Reviewers: reqBody.Reviewers,
+			ID:    1,
+			Name:  reqBody.Name,
+			Users: reqBody.Users,
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -56,9 +56,9 @@ func TestCreateReviewerGroup(t *testing.T) {
 	client := NewClient(server.URL, "admin", "password")
 	group := &ReviewerGroup{
 		Name: "test-group",
-		Reviewers: []ReviewerUser{
-			{Name: "user1"},
-			{Name: "user2"},
+		Users: []ReviewerUser{
+			{ID: 1, Name: "user1"},
+			{ID: 2, Name: "user2"},
 		},
 	}
 
@@ -218,7 +218,7 @@ func TestFindReviewerGroupByNamePaginated(t *testing.T) {
 			"start":      1,
 			"isLastPage": true,
 			"values": []ReviewerGroup{
-				{ID: 42, Name: "tenant-alpha", Reviewers: []ReviewerUser{{Name: "alice"}}},
+				{ID: 42, Name: "tenant-alpha", Users: []ReviewerUser{{ID: 1, Name: "alice"}}},
 			},
 		})
 	}))

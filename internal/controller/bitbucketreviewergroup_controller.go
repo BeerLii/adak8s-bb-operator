@@ -105,14 +105,17 @@ func (r *BitbucketReviewerGroupReconciler) reconcileNormal(ctx context.Context, 
 		log.Info("Skipped users without Bitbucket project permission", "skippedCount", len(validated.SkippedUsers))
 	}
 
-	// Build the desired reviewer group with only authorized users
-	desiredUsers := make([]bitbucket.ReviewerUser, 0, len(validated.ValidUsernames))
-	for _, username := range validated.ValidUsernames {
-		desiredUsers = append(desiredUsers, bitbucket.ReviewerUser{Name: username})
+	// Build the desired reviewer group with only authorized users (including Bitbucket user ID)
+	desiredUsers := make([]bitbucket.ReviewerUser, 0, len(validated.ValidUsers))
+	for _, user := range validated.ValidUsers {
+		desiredUsers = append(desiredUsers, bitbucket.ReviewerUser{
+			ID:   user.ID,
+			Name: user.Name,
+		})
 	}
 	desiredGroup := &bitbucket.ReviewerGroup{
-		Name:      rg.Spec.Name,
-		Reviewers: desiredUsers,
+		Name:  rg.Spec.Name,
+		Users: desiredUsers,
 	}
 
 	nextRequeue := requeueAfter
