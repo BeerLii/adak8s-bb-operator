@@ -137,6 +137,16 @@ type BitbucketPRCleanupSpec struct {
 	// +optional
 	DryRun bool `json:"dryRun,omitempty"`
 
+	// cleanupOrphanBranches, when true, also scans repository branches matching sourceBranchPattern
+	// that have no remaining OPEN pull request and are older than branchMaxAge (or maxAge), and deletes them.
+	// +optional
+	CleanupOrphanBranches bool `json:"cleanupOrphanBranches,omitempty"`
+
+	// branchMaxAge defines how old an orphan branch's latest commit must be before deletion
+	// (e.g. "7d", "168h"). Defaults to maxAge if omitted.
+	// +optional
+	BranchMaxAge string `json:"branchMaxAge,omitempty"`
+
 	// suspend pauses scheduled cleanup Jobs when set to true.
 	// +optional
 	Suspend bool `json:"suspend,omitempty"`
@@ -157,6 +167,21 @@ type CleanedPRSummary struct {
 	Action string `json:"action"`
 
 	// cleanedAt is the timestamp when this PR was processed.
+	CleanedAt metav1.Time `json:"cleanedAt"`
+}
+
+// CleanedBranchSummary records an orphan branch that was deleted (or matched in dryRun mode).
+type CleanedBranchSummary struct {
+	// name is the branch display name.
+	Name string `json:"name"`
+
+	// latestCommit is the latest commit hash on the branch.
+	LatestCommit string `json:"latestCommit,omitempty"`
+
+	// action describes the action taken (e.g. "Deleted", "DryRunMatched").
+	Action string `json:"action"`
+
+	// cleanedAt is the timestamp when this branch was processed.
 	CleanedAt metav1.Time `json:"cleanedAt"`
 }
 
@@ -197,6 +222,22 @@ type BitbucketPRCleanupStatus struct {
 	// lastCleanedPRs lists the most recently cleaned (or dry-run matched) PRs (capped at 20).
 	// +optional
 	LastCleanedPRs []CleanedPRSummary `json:"lastCleanedPRs,omitempty"`
+
+	// scannedBranchCount is the total number of branches inspected during the last orphan branch scan.
+	// +optional
+	ScannedBranchCount int `json:"scannedBranchCount,omitempty"`
+
+	// matchedBranchCount is the number of orphan branches matching the policy in the last scan.
+	// +optional
+	MatchedBranchCount int `json:"matchedBranchCount,omitempty"`
+
+	// cleanedBranchCount is the cumulative number of orphan branches deleted by this policy.
+	// +optional
+	CleanedBranchCount int64 `json:"cleanedBranchCount,omitempty"`
+
+	// lastCleanedBranches lists the most recently deleted (or dry-run matched) orphan branches (capped at 20).
+	// +optional
+	LastCleanedBranches []CleanedBranchSummary `json:"lastCleanedBranches,omitempty"`
 
 	// observedGeneration is the most recent generation observed by the controller.
 	// +optional

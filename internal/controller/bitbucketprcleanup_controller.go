@@ -299,6 +299,11 @@ func validateCleanupPolicy(policy *bitbucketv1alpha1.BitbucketPRCleanup) error {
 	if _, err := parseCleanupDuration(policy.Spec.MaxAge); err != nil {
 		return fmt.Errorf("invalid maxAge %q: %w", policy.Spec.MaxAge, err)
 	}
+	if policy.Spec.BranchMaxAge != "" {
+		if _, err := parseCleanupDuration(policy.Spec.BranchMaxAge); err != nil {
+			return fmt.Errorf("invalid branchMaxAge %q: %w", policy.Spec.BranchMaxAge, err)
+		}
+	}
 	if policy.Spec.MatchType == bitbucketv1alpha1.BranchMatchRegex {
 		if _, err := regexp.Compile(policy.Spec.SourceBranchPattern); err != nil {
 			return fmt.Errorf("invalid regex %q: %w", policy.Spec.SourceBranchPattern, err)

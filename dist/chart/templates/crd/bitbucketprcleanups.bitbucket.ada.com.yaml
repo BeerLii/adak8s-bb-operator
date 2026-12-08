@@ -87,6 +87,16 @@ spec:
                 - UpdatedDate
                 - CreatedDate
                 type: string
+              branchMaxAge:
+                description: |-
+                  branchMaxAge defines how old an orphan branch's latest commit must be before deletion
+                  (e.g. "7d", "168h"). Defaults to maxAge if omitted.
+                type: string
+              cleanupOrphanBranches:
+                description: |-
+                  cleanupOrphanBranches, when true, also scans repository branches matching sourceBranchPattern
+                  that have no remaining OPEN pull request and are older than branchMaxAge (or maxAge), and deletes them.
+                type: boolean
               comment:
                 description: comment is an optional comment posted to the PR before
                   declining it.
@@ -171,6 +181,11 @@ spec:
           status:
             description: status defines the observed state of BitbucketPRCleanup
             properties:
+              cleanedBranchCount:
+                description: cleanedBranchCount is the cumulative number of orphan
+                  branches deleted by this policy.
+                format: int64
+                type: integer
               cleanedPRCount:
                 description: cleanedPRCount is the cumulative number of PRs declined
                   by this policy.
@@ -244,6 +259,34 @@ spec:
                 description: cronJobNamespace is the namespace where the managed CronJob
                   runs.
                 type: string
+              lastCleanedBranches:
+                description: lastCleanedBranches lists the most recently deleted (or
+                  dry-run matched) orphan branches (capped at 20).
+                items:
+                  description: CleanedBranchSummary records an orphan branch that
+                    was deleted (or matched in dryRun mode).
+                  properties:
+                    action:
+                      description: action describes the action taken (e.g. "Deleted",
+                        "DryRunMatched").
+                      type: string
+                    cleanedAt:
+                      description: cleanedAt is the timestamp when this branch was
+                        processed.
+                      format: date-time
+                      type: string
+                    latestCommit:
+                      description: latestCommit is the latest commit hash on the branch.
+                      type: string
+                    name:
+                      description: name is the branch display name.
+                      type: string
+                  required:
+                  - action
+                  - cleanedAt
+                  - name
+                  type: object
+                type: array
               lastCleanedPRs:
                 description: lastCleanedPRs lists the most recently cleaned (or dry-run
                   matched) PRs (capped at 20).
@@ -292,6 +335,10 @@ spec:
                   successfully.
                 format: date-time
                 type: string
+              matchedBranchCount:
+                description: matchedBranchCount is the number of orphan branches matching
+                  the policy in the last scan.
+                type: integer
               matchedPRCount:
                 description: matchedPRCount is the number of open PRs matching the
                   policy in the last scan.
@@ -300,6 +347,10 @@ spec:
                 description: observedGeneration is the most recent generation observed
                   by the controller.
                 format: int64
+                type: integer
+              scannedBranchCount:
+                description: scannedBranchCount is the total number of branches inspected
+                  during the last orphan branch scan.
                 type: integer
               scannedPRCount:
                 description: scannedPRCount is the total number of open PRs inspected

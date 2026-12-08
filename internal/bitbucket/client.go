@@ -130,9 +130,9 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body interf
 
 // ReviewerGroup represents a reviewer group in Bitbucket Data Center.
 type ReviewerGroup struct {
-	ID    int64          `json:"id,omitempty"`
-	Name  string         `json:"name"`
-	Users []ReviewerUser `json:"users"`
+	ID        int64          `json:"id,omitempty"`
+	Name      string         `json:"name"`
+	Reviewers []ReviewerUser `json:"reviewers"`
 }
 
 // ReviewerUser represents a user reference in a reviewer group.
@@ -820,4 +820,80 @@ func (c *Client) DeleteBranch(ctx context.Context, projectKey, repoSlug, branchR
 		return fmt.Errorf("failed to delete branch %q, status: %d, body: %s", branchRef, statusCode, string(respBody))
 	}
 	return nil
+}
+
+// Branch represents a Git branch in a Bitbucket Data Center repository.
+type Branch struct {
+	ID           string `json:"id"`
+	DisplayID    string `json:"displayId"`
+	LatestCommit string `json:"latestCommit"`
+	IsDefault    bool   `json:"isDefault"`
+}
+
+// Commit represents a Git commit in a Bitbucket Data Center repository.
+type Commit struct {
+	ID                 string `json:"id"`
+	AuthorTimestamp    int64  `json:"authorTimestamp"`
+	CommitterTimestamp int64  `json:"committerTimestamp"`
+}
+
+// ListBranches lists all branches in a repository across all pages.
+func (c *Client) ListBranches(ctx context.Context, projectKey, repoSlug string) ([]Branch, error) {
+	basePath := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/branches",
+		url.PathEscape(projectKey), url.PathEscape(repoSlug))
+
+	var allBranches []Branch
+	start := 0
+	for {
+		path := fmt.Sprintf("%s?start=%d&limit=100", basePath, start)
+		respBody, statusCode, err := c.doRequest(ctx, http.MethodGet, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		if statusCode != http.StatusOK {
+			return nil, fmt.Errorf("failed to list branches, status: %d, body: %s", statusCode, string(respBody))
+		}
+
+		var paged PagedResponse
+		if err := json.Unmarshal(respBody, &paged); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal paged branches response: %w", err)
+		}
+
+		var branches []Branch
+		if err := json.Unmarshal(paged.Values, &branches); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal branches: %w", err)
+		}
+		allBranches = append(allBranches, branches...)
+
+		if paged.IsLastPage || len(branches) == 0 {
+			break
+		}
+		if paged.NextPageStart > start {
+			start = paged.NextPageStart
+		} else {
+			start += len(branches)
+		}
+	}
+
+	return allBranches, nil
+}
+
+// GetCommit retrieves commit metadata (including author/committer timestamps in epoch ms).
+func (c *Client) GetCommit(ctx context.Context, projectKey, repoSlug, commitID string) (*Commit, error) {
+	path := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/commits/%s",
+		url.PathEscape(projectKey), url.PathEscape(repoSlug), url.PathEscape(commitID))
+
+	respBody, statusCode, err := c.doRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if statusCode != http.StatusOK {
+		return nil, fmt.Errorf("failed to get commit %q, status: %d, body: %s", commitID, statusCode, string(respBody))
+	}
+
+	var commit Commit
+	if err := json.Unmarshal(respBody, &commit); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal commit response: %w", err)
+	}
+	return &commit, nil
 }

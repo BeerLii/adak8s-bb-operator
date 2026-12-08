@@ -43,9 +43,9 @@ func TestCreateReviewerGroup(t *testing.T) {
 		}
 
 		resp := ReviewerGroup{
-			ID:   1,
-			Name: reqBody.Name,
-			Users: reqBody.Users,
+			ID:        1,
+			Name:      reqBody.Name,
+			Reviewers: reqBody.Reviewers,
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -56,7 +56,7 @@ func TestCreateReviewerGroup(t *testing.T) {
 	client := NewClient(server.URL, "admin", "password")
 	group := &ReviewerGroup{
 		Name: "test-group",
-		Users: []ReviewerUser{
+		Reviewers: []ReviewerUser{
 			{Name: "user1"},
 			{Name: "user2"},
 		},
@@ -218,7 +218,7 @@ func TestFindReviewerGroupByNamePaginated(t *testing.T) {
 			"start":      1,
 			"isLastPage": true,
 			"values": []ReviewerGroup{
-				{ID: 42, Name: "tenant-alpha", Users: []ReviewerUser{{Name: "alice"}}},
+				{ID: 42, Name: "tenant-alpha", Reviewers: []ReviewerUser{{Name: "alice"}}},
 			},
 		})
 	}))
@@ -379,5 +379,41 @@ func TestPullRequestCleanupAPIs(t *testing.T) {
 
 	if !commented || !declined || !branchDeleted {
 		t.Errorf("expected all cleanup calls, got commented=%v declined=%v branchDeleted=%v", commented, declined, branchDeleted)
+	}
+}
+
+func TestListBranchesAndGetCommit(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/branches", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"isLastPage": true,
+			"values": []Branch{
+				{ID: "refs/heads/main", DisplayID: "main", LatestCommit: "abc123", IsDefault: true},
+				{ID: "refs/heads/drone/D-ADAK8S-1/alpha-feat", DisplayID: "drone/D-ADAK8S-1/alpha-feat", LatestCommit: "def456", IsDefault: false},
+			},
+		})
+	})
+	mux.HandleFunc("/rest/api/1.0/projects/PROJ/repos/repo/commits/def456", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(Commit{ID: "def456", AuthorTimestamp: 1700000000000, CommitterTimestamp: 1700000000000})
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	client := NewClient(server.URL, "admin", "password")
+	branches, err := client.ListBranches(context.Background(), "PROJ", "repo")
+	if err != nil {
+		t.Fatalf("unexpected error listing branches: %v", err)
+	}
+	if len(branches) != 2 || !branches[0].IsDefault || branches[1].LatestCommit != "def456" {
+		t.Fatalf("unexpected branches: %+v", branches)
+	}
+
+	commit, err := client.GetCommit(context.Background(), "PROJ", "repo", "def456")
+	if err != nil {
+		t.Fatalf("unexpected error getting commit: %v", err)
+	}
+	if commit.CommitterTimestamp != 1700000000000 {
+		t.Errorf("expected committerTimestamp 1700000000000, got %d", commit.CommitterTimestamp)
 	}
 }

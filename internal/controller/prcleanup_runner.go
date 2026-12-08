@@ -64,6 +64,17 @@ func RunPRCleanupOnce(
 		return fmt.Errorf("invalid maxAge %q: %w", policy.Spec.MaxAge, err)
 	}
 
+	branchMaxAge := maxAge
+	if policy.Spec.BranchMaxAge != "" {
+		branchMaxAge, err = parseCleanupDuration(policy.Spec.BranchMaxAge)
+		if err != nil {
+			setPRCleanupCondition(policy, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
+				bitbucketv1alpha1.ReasonSyncFailed, fmt.Sprintf("Invalid branchMaxAge %q: %v", policy.Spec.BranchMaxAge, err))
+			_ = k8sClient.Status().Update(ctx, policy)
+			return fmt.Errorf("invalid branchMaxAge %q: %w", policy.Spec.BranchMaxAge, err)
+		}
+	}
+
 	var compiledRegex *regexp.Regexp
 	switch policy.Spec.MatchType {
 	case bitbucketv1alpha1.BranchMatchRegex:
@@ -96,6 +107,17 @@ func RunPRCleanupOnce(
 	matchedCount := 0
 	var newSummaries []bitbucketv1alpha1.CleanedPRSummary
 	var firstErr error
+	activePRBranches := make(map[string]struct{})
+	markBranchActive := func(ref bitbucket.PullRequestRef) {
+		if ref.Repository.Project.Key == policy.Spec.ProjectKey && ref.Repository.Slug == policy.Spec.RepositorySlug {
+			if ref.ID != "" {
+				activePRBranches[ref.ID] = struct{}{}
+			}
+			if ref.DisplayID != "" {
+				activePRBranches[ref.DisplayID] = struct{}{}
+			}
+		}
+	}
 
 	log.Info("Scanning open pull requests",
 		"projectKey", policy.Spec.ProjectKey,
@@ -108,11 +130,14 @@ func RunPRCleanupOnce(
 	)
 
 	for _, pr := range prs {
+		markBranchActive(pr.ToRef)
+
 		branchName := pr.FromRef.DisplayID
 		if branchName == "" {
 			branchName = pr.FromRef.ID
 		}
 		if !matchesSourceBranch(branchName, policy.Spec.SourceBranchPattern, policy.Spec.MatchType, compiledRegex) {
+			markBranchActive(pr.FromRef)
 			continue
 		}
 
@@ -121,11 +146,13 @@ func RunPRCleanupOnce(
 			refMillis = pr.CreatedDate
 		}
 		if refMillis <= 0 || now.Sub(time.UnixMilli(refMillis)) < maxAge {
+			markBranchActive(pr.FromRef)
 			continue
 		}
 
 		matchedCount++
 		if policy.Spec.DryRun {
+			markBranchActive(pr.FromRef)
 			log.Info("DryRun: matched stale tenant PR",
 				"prID", pr.ID, "sourceBranch", branchName, "title", pr.Title)
 			newSummaries = append(newSummaries, bitbucketv1alpha1.CleanedPRSummary{
@@ -142,6 +169,7 @@ func RunPRCleanupOnce(
 			if err := bbClient.AddPullRequestComment(ctx,
 				policy.Spec.ProjectKey, policy.Spec.RepositorySlug, pr.ID, policy.Spec.Comment); err != nil {
 				log.Error(err, "Failed to add cleanup comment to PR", "prID", pr.ID)
+				markBranchActive(pr.FromRef)
 				if firstErr == nil {
 					firstErr = err
 				}
@@ -152,6 +180,7 @@ func RunPRCleanupOnce(
 		if err := bbClient.DeclinePullRequest(ctx,
 			policy.Spec.ProjectKey, policy.Spec.RepositorySlug, pr.ID, pr.Version); err != nil {
 			log.Error(err, "Failed to decline PR", "prID", pr.ID)
+			markBranchActive(pr.FromRef)
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -198,6 +227,99 @@ func RunPRCleanupOnce(
 			combined = combined[:maxCleanedPRHistory]
 		}
 		policy.Status.LastCleanedPRs = combined
+	}
+
+	// Clean up orphan branches (matching sourceBranchPattern, no active OPEN PR, older than branchMaxAge)
+	if policy.Spec.CleanupOrphanBranches {
+		branches, err := bbClient.ListBranches(ctx, policy.Spec.ProjectKey, policy.Spec.RepositorySlug)
+		if err != nil {
+			log.Error(err, "Failed to list branches for orphan branch cleanup")
+			if firstErr == nil {
+				firstErr = err
+			}
+		} else {
+			matchedBranches := 0
+			var newBranchSummaries []bitbucketv1alpha1.CleanedBranchSummary
+
+			for _, branch := range branches {
+				if branch.IsDefault {
+					continue
+				}
+				bName := branch.DisplayID
+				if bName == "" {
+					bName = branch.ID
+				}
+				if !matchesSourceBranch(bName, policy.Spec.SourceBranchPattern, policy.Spec.MatchType, compiledRegex) {
+					continue
+				}
+				if _, active := activePRBranches[branch.ID]; active {
+					continue
+				}
+				if _, active := activePRBranches[branch.DisplayID]; active {
+					continue
+				}
+
+				if branch.LatestCommit == "" {
+					continue
+				}
+				commit, err := bbClient.GetCommit(ctx, policy.Spec.ProjectKey, policy.Spec.RepositorySlug, branch.LatestCommit)
+				if err != nil {
+					log.Error(err, "Failed to get latest commit for branch", "branch", bName, "commit", branch.LatestCommit)
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+				commitTS := commit.CommitterTimestamp
+				if commitTS == 0 {
+					commitTS = commit.AuthorTimestamp
+				}
+				if commitTS <= 0 || now.Sub(time.UnixMilli(commitTS)) < branchMaxAge {
+					continue
+				}
+
+				matchedBranches++
+				if policy.Spec.DryRun {
+					log.Info("DryRun: matched orphan branch",
+						"branch", bName, "latestCommit", branch.LatestCommit)
+					newBranchSummaries = append(newBranchSummaries, bitbucketv1alpha1.CleanedBranchSummary{
+						Name:         bName,
+						LatestCommit: branch.LatestCommit,
+						Action:       "DryRunMatched",
+						CleanedAt:    metav1.NewTime(now),
+					})
+					continue
+				}
+
+				if err := bbClient.DeleteBranch(ctx, policy.Spec.ProjectKey, policy.Spec.RepositorySlug, branch.ID); err != nil {
+					log.Error(err, "Failed to delete orphan branch", "branch", bName)
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+
+				log.Info("Deleted orphan tenant branch",
+					"branch", bName, "latestCommit", branch.LatestCommit)
+				policy.Status.CleanedBranchCount++
+				newBranchSummaries = append(newBranchSummaries, bitbucketv1alpha1.CleanedBranchSummary{
+					Name:         bName,
+					LatestCommit: branch.LatestCommit,
+					Action:       "Deleted",
+					CleanedAt:    metav1.NewTime(now),
+				})
+			}
+
+			policy.Status.ScannedBranchCount = len(branches)
+			policy.Status.MatchedBranchCount = matchedBranches
+			if len(newBranchSummaries) > 0 {
+				combinedBranches := append(newBranchSummaries, policy.Status.LastCleanedBranches...)
+				if len(combinedBranches) > maxCleanedPRHistory {
+					combinedBranches = combinedBranches[:maxCleanedPRHistory]
+				}
+				policy.Status.LastCleanedBranches = combinedBranches
+			}
+		}
 	}
 
 	if firstErr != nil {

@@ -32,6 +32,10 @@ spec:
   # Number of successful/failed Jobs to retain in CronJob history
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
-  # Set dryRun: true to preview matched PRs in status and Job logs without declining them
+  # Set dryRun: true to preview matched PRs/branches in status and Job logs without modifying Bitbucket
   dryRun: false
+  # Also clean up orphan branches matching sourceBranchPattern with no remaining OPEN PR
+  cleanupOrphanBranches: true
+  # Optional separate max age for orphan branches (defaults to maxAge if omitted)
+  # branchMaxAge: "7d"
   suspend: false

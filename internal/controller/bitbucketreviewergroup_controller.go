@@ -111,8 +111,8 @@ func (r *BitbucketReviewerGroupReconciler) reconcileNormal(ctx context.Context, 
 		desiredUsers = append(desiredUsers, bitbucket.ReviewerUser{Name: username})
 	}
 	desiredGroup := &bitbucket.ReviewerGroup{
-		Name:  rg.Spec.Name,
-		Users: desiredUsers,
+		Name:      rg.Spec.Name,
+		Reviewers: desiredUsers,
 	}
 
 	nextRequeue := requeueAfter
@@ -160,7 +160,34 @@ func (r *BitbucketReviewerGroupReconciler) reconcileNormal(ctx context.Context, 
 			"groupID", existingByName.ID, "groupName", existingByName.Name)
 		rg.Status.ReviewerGroupID = &existingByName.ID
 		rg.Status.Adopted = true
+		if len(desiredUsers) == 0 {
+			log.Info("Skipping reviewer group user sync: Bitbucket requires at least 1 authorized user in a reviewer group")
+			r.setCondition(rg, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
+				bitbucketv1alpha1.ReasonMissingProjectPermission,
+				"Adopted existing group, but cannot sync 0 users: Bitbucket requires at least 1 authorized user")
+			r.setCondition(rg, bitbucketv1alpha1.ConditionTypeReady, metav1.ConditionTrue,
+				bitbucketv1alpha1.ReasonSyncSuccess, "Existing reviewer group adopted")
+			if statusErr := r.Status().Update(ctx, rg); statusErr != nil {
+				log.Error(statusErr, "Failed to update status")
+			}
+			return ctrl.Result{RequeueAfter: nextRequeue}, nil
+		}
 		return r.updateExistingGroup(ctx, rg, existingByName.ID, desiredGroup, nextRequeue)
+	}
+
+	// Bitbucket Data Center rejects creating a reviewer group with 0 users (EmptyReviewerGroupException).
+	if len(desiredUsers) == 0 {
+		log.Info("Deferring reviewer group creation: Bitbucket requires at least 1 authorized user")
+		r.setCondition(rg, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
+			bitbucketv1alpha1.ReasonMissingProjectPermission,
+			"Waiting for at least 1 user with Bitbucket project permission before creating reviewer group")
+		r.setCondition(rg, bitbucketv1alpha1.ConditionTypeReady, metav1.ConditionFalse,
+			bitbucketv1alpha1.ReasonMissingProjectPermission,
+			"Reviewer group requires at least 1 authorized user")
+		if statusErr := r.Status().Update(ctx, rg); statusErr != nil {
+			log.Error(statusErr, "Failed to update status")
+		}
+		return ctrl.Result{RequeueAfter: nextRequeue}, nil
 	}
 
 	// Group does not exist in Bitbucket: create it
