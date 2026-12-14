@@ -76,6 +76,7 @@ func (r *BitbucketReviewerGroupReconciler) Reconcile(ctx context.Context, req ct
 		if err := r.Update(ctx, reviewerGroup); err != nil {
 			return ctrl.Result{}, err
 		}
+		return ctrl.Result{Requeue: true}, nil
 	}
 
 	// Reconcile the reviewer group
@@ -194,13 +195,6 @@ func (r *BitbucketReviewerGroupReconciler) reconcileNormal(ctx context.Context, 
 	}
 
 	// Group does not exist in Bitbucket: create it
-	r.setCondition(rg, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
-		bitbucketv1alpha1.ReasonCreating, "Creating reviewer group in Bitbucket")
-	if err := r.Status().Update(ctx, rg); err != nil {
-		log.Error(err, "Failed to update status")
-		return ctrl.Result{}, err
-	}
-
 	created, err := r.BitbucketClient.CreateReviewerGroup(ctx, rg.Spec.ProjectKey, rg.Spec.RepositorySlug, desiredGroup)
 	if err != nil {
 		log.Error(err, "Failed to create reviewer group in Bitbucket")
@@ -269,24 +263,40 @@ func (r *BitbucketReviewerGroupReconciler) reconcileDelete(ctx context.Context, 
 	log := logf.FromContext(ctx)
 
 	if controllerutil.ContainsFinalizer(rg, bitbucketv1alpha1.FinalizerName) {
-		shouldDelete := rg.Spec.DeletionPolicy == bitbucketv1alpha1.DeletionPolicyDelete ||
-			(rg.Spec.DeletionPolicy == "" && !rg.Status.Adopted)
+		shouldDelete := rg.Spec.DeletionPolicy != bitbucketv1alpha1.DeletionPolicyRetain
 
-		if shouldDelete && rg.Status.ReviewerGroupID != nil {
-			log.Info("Deleting reviewer group from Bitbucket", "groupID", *rg.Status.ReviewerGroupID)
-			if err := r.BitbucketClient.DeleteReviewerGroup(ctx, rg.Spec.ProjectKey, rg.Spec.RepositorySlug, *rg.Status.ReviewerGroupID); err != nil {
-				log.Error(err, "Failed to delete reviewer group from Bitbucket")
-				r.setCondition(rg, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
-					bitbucketv1alpha1.ReasonSyncFailed, fmt.Sprintf("Failed to delete reviewer group: %v", err))
-				if statusErr := r.Status().Update(ctx, rg); statusErr != nil {
-					log.Error(statusErr, "Failed to update status")
+		if shouldDelete {
+			var groupID *int64
+			if rg.Status.ReviewerGroupID != nil {
+				groupID = rg.Status.ReviewerGroupID
+			} else {
+				// Fallback: look up by name in case status was never persisted before deletion
+				existing, err := r.BitbucketClient.FindReviewerGroupByName(ctx, rg.Spec.ProjectKey, rg.Spec.RepositorySlug, rg.Spec.Name)
+				if err != nil {
+					log.Error(err, "Failed to look up reviewer group by name during deletion")
+					return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 				}
-				return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+				if existing != nil {
+					groupID = &existing.ID
+				}
 			}
-			log.Info("Successfully deleted reviewer group from Bitbucket")
+
+			if groupID != nil {
+				log.Info("Deleting reviewer group from Bitbucket", "groupID", *groupID)
+				if err := r.BitbucketClient.DeleteReviewerGroup(ctx, rg.Spec.ProjectKey, rg.Spec.RepositorySlug, *groupID); err != nil {
+					log.Error(err, "Failed to delete reviewer group from Bitbucket")
+					r.setCondition(rg, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
+						bitbucketv1alpha1.ReasonSyncFailed, fmt.Sprintf("Failed to delete reviewer group: %v", err))
+					if statusErr := r.Status().Update(ctx, rg); statusErr != nil {
+						log.Error(statusErr, "Failed to update status")
+					}
+					return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+				}
+				log.Info("Successfully deleted reviewer group from Bitbucket", "groupID", *groupID)
+			}
 		} else if rg.Status.ReviewerGroupID != nil {
-			log.Info("Retaining Bitbucket reviewer group on CR deletion",
-				"groupID", *rg.Status.ReviewerGroupID, "adopted", rg.Status.Adopted)
+			log.Info("Retaining Bitbucket reviewer group on CR deletion due to deletionPolicy=Retain",
+				"groupID", *rg.Status.ReviewerGroupID)
 		}
 
 		// Remove finalizer

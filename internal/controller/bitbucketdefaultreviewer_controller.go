@@ -74,6 +74,7 @@ func (r *BitbucketDefaultReviewerReconciler) Reconcile(ctx context.Context, req 
 		if err := r.Update(ctx, defaultReviewer); err != nil {
 			return ctrl.Result{}, err
 		}
+		return ctrl.Result{Requeue: true}, nil
 	}
 
 	// Reconcile the default reviewer rule
@@ -177,13 +178,6 @@ func (r *BitbucketDefaultReviewerReconciler) reconcileNormal(ctx context.Context
 	}
 
 	// Create new condition
-	r.setCondition(dr, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
-		bitbucketv1alpha1.ReasonCreating, "Creating default reviewer condition in Bitbucket")
-	if err := r.Status().Update(ctx, dr); err != nil {
-		log.Error(err, "Failed to update status")
-		return ctrl.Result{}, err
-	}
-
 	created, err := r.BitbucketClient.CreateDefaultReviewerCondition(ctx,
 		dr.Spec.ProjectKey, dr.Spec.RepositorySlug, desiredCondition)
 	if err != nil {
@@ -217,10 +211,34 @@ func (r *BitbucketDefaultReviewerReconciler) reconcileDelete(ctx context.Context
 	log := logf.FromContext(ctx)
 
 	if controllerutil.ContainsFinalizer(dr, bitbucketv1alpha1.FinalizerName) {
+		var conditionID *int64
 		if dr.Status.ConditionID != nil {
-			log.Info("Deleting default reviewer condition from Bitbucket", "conditionID", *dr.Status.ConditionID)
+			conditionID = dr.Status.ConditionID
+		} else {
+			// Fallback: search conditions by matcher in case status was never persisted before deletion
+			conditions, err := r.BitbucketClient.GetDefaultReviewerConditions(ctx, dr.Spec.ProjectKey, dr.Spec.RepositorySlug)
+			if err != nil {
+				log.Error(err, "Failed to list default reviewer conditions during deletion")
+				return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+			}
+			for i := range conditions {
+				c := conditions[i]
+				if c.SourceMatcher.ID == dr.Spec.SourceMatcher.ID &&
+					c.SourceMatcher.Type.ID == string(dr.Spec.SourceMatcher.Type) &&
+					c.TargetMatcher.ID == dr.Spec.TargetMatcher.ID &&
+					c.TargetMatcher.Type.ID == string(dr.Spec.TargetMatcher.Type) &&
+					c.RequiredApprovals == dr.Spec.RequiredApprovals {
+					id := c.ID
+					conditionID = &id
+					break
+				}
+			}
+		}
+
+		if conditionID != nil {
+			log.Info("Deleting default reviewer condition from Bitbucket", "conditionID", *conditionID)
 			if err := r.BitbucketClient.DeleteDefaultReviewerCondition(ctx,
-				dr.Spec.ProjectKey, dr.Spec.RepositorySlug, *dr.Status.ConditionID); err != nil {
+				dr.Spec.ProjectKey, dr.Spec.RepositorySlug, *conditionID); err != nil {
 				log.Error(err, "Failed to delete default reviewer condition from Bitbucket")
 				r.setCondition(dr, bitbucketv1alpha1.ConditionTypeSynced, metav1.ConditionFalse,
 					bitbucketv1alpha1.ReasonSyncFailed, fmt.Sprintf("Failed to delete condition: %v", err))
@@ -229,7 +247,7 @@ func (r *BitbucketDefaultReviewerReconciler) reconcileDelete(ctx context.Context
 				}
 				return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 			}
-			log.Info("Successfully deleted default reviewer condition from Bitbucket")
+			log.Info("Successfully deleted default reviewer condition from Bitbucket", "conditionID", *conditionID)
 		}
 
 		controllerutil.RemoveFinalizer(dr, bitbucketv1alpha1.FinalizerName)
@@ -241,35 +259,86 @@ func (r *BitbucketDefaultReviewerReconciler) reconcileDelete(ctx context.Context
 	return ctrl.Result{}, nil
 }
 
-// resolveReviewerGroups resolves BitbucketReviewerGroup CR references to their Bitbucket IDs.
+// resolveReviewerGroups resolves reviewer group references to their Bitbucket IDs.
+// Each ref.Name can be:
+//  1. A BitbucketReviewerGroup CR metadata.name in the same namespace;
+//  2. A BitbucketReviewerGroup CR spec.name (Bitbucket display name) in the same namespace;
+//  3. An existing Bitbucket reviewer group name (looked up at repo level, then project level).
 func (r *BitbucketDefaultReviewerReconciler) resolveReviewerGroups(ctx context.Context, dr *bitbucketv1alpha1.BitbucketDefaultReviewer) ([]int64, error) {
 	var groupIDs []int64
+	var cachedRGList *bitbucketv1alpha1.BitbucketReviewerGroupList
 
 	for _, ref := range dr.Spec.ReviewerGroups {
+		// 1. Try matching by BitbucketReviewerGroup CR metadata.name
 		rg := &bitbucketv1alpha1.BitbucketReviewerGroup{}
 		key := types.NamespacedName{
 			Name:      ref.Name,
 			Namespace: dr.Namespace,
 		}
-
-		if err := r.Get(ctx, key, rg); err != nil {
-			return nil, fmt.Errorf("reviewer group %q not found: %w", ref.Name, err)
+		if err := r.Get(ctx, key, rg); err == nil {
+			id, err := extractReadyGroupID(rg, ref.Name)
+			if err != nil {
+				return nil, err
+			}
+			groupIDs = append(groupIDs, id)
+			continue
 		}
 
-		if rg.Status.ReviewerGroupID == nil {
-			return nil, fmt.Errorf("reviewer group %q is not yet synced with Bitbucket (no group ID)", ref.Name)
+		// 2. Try matching by BitbucketReviewerGroup CR spec.name in the same namespace
+		if cachedRGList == nil {
+			cachedRGList = &bitbucketv1alpha1.BitbucketReviewerGroupList{}
+			if err := r.List(ctx, cachedRGList, client.InNamespace(dr.Namespace)); err != nil {
+				return nil, fmt.Errorf("failed to list BitbucketReviewerGroups: %w", err)
+			}
+		}
+		var matchedCR *bitbucketv1alpha1.BitbucketReviewerGroup
+		for i := range cachedRGList.Items {
+			item := &cachedRGList.Items[i]
+			if item.Spec.Name == ref.Name &&
+				item.Spec.ProjectKey == dr.Spec.ProjectKey &&
+				(item.Spec.RepositorySlug == "" || item.Spec.RepositorySlug == dr.Spec.RepositorySlug) {
+				matchedCR = item
+				break
+			}
+		}
+		if matchedCR != nil {
+			id, err := extractReadyGroupID(matchedCR, ref.Name)
+			if err != nil {
+				return nil, err
+			}
+			groupIDs = append(groupIDs, id)
+			continue
 		}
 
-		// Check if the reviewer group is ready
-		readyCond := meta.FindStatusCondition(rg.Status.Conditions, bitbucketv1alpha1.ConditionTypeReady)
-		if readyCond == nil || readyCond.Status != metav1.ConditionTrue {
-			return nil, fmt.Errorf("reviewer group %q is not ready", ref.Name)
+		// 3. Fallback: look up directly in Bitbucket by group name (repo-level first, then project-level)
+		bbGroup, err := r.BitbucketClient.FindReviewerGroupByName(ctx, dr.Spec.ProjectKey, dr.Spec.RepositorySlug, ref.Name)
+		if err != nil {
+			return nil, fmt.Errorf("failed to look up reviewer group %q in Bitbucket repo: %w", ref.Name, err)
 		}
-
-		groupIDs = append(groupIDs, *rg.Status.ReviewerGroupID)
+		if bbGroup == nil {
+			bbGroup, err = r.BitbucketClient.FindReviewerGroupByName(ctx, dr.Spec.ProjectKey, "", ref.Name)
+			if err != nil {
+				return nil, fmt.Errorf("failed to look up reviewer group %q in Bitbucket project: %w", ref.Name, err)
+			}
+		}
+		if bbGroup == nil {
+			return nil, fmt.Errorf("reviewer group %q not found as CR or in Bitbucket project %q", ref.Name, dr.Spec.ProjectKey)
+		}
+		groupIDs = append(groupIDs, bbGroup.ID)
 	}
 
 	return groupIDs, nil
+}
+
+func extractReadyGroupID(rg *bitbucketv1alpha1.BitbucketReviewerGroup, refName string) (int64, error) {
+	if rg.Status.ReviewerGroupID == nil {
+		return 0, fmt.Errorf("reviewer group %q is not yet synced with Bitbucket (no group ID)", refName)
+	}
+	readyCond := meta.FindStatusCondition(rg.Status.Conditions, bitbucketv1alpha1.ConditionTypeReady)
+	if readyCond == nil || readyCond.Status != metav1.ConditionTrue {
+		return 0, fmt.Errorf("reviewer group %q is not ready", refName)
+	}
+	return *rg.Status.ReviewerGroupID, nil
 }
 
 func (r *BitbucketDefaultReviewerReconciler) setCondition(dr *bitbucketv1alpha1.BitbucketDefaultReviewer, condType string, status metav1.ConditionStatus, reason, message string) {
@@ -313,7 +382,7 @@ func (r *BitbucketDefaultReviewerReconciler) findDefaultReviewersForReviewerGrou
 	var requests []reconcile.Request
 	for _, dr := range drList.Items {
 		for _, ref := range dr.Spec.ReviewerGroups {
-			if ref.Name == rg.Name {
+			if ref.Name == rg.Name || ref.Name == rg.Spec.Name {
 				requests = append(requests, reconcile.Request{
 					NamespacedName: types.NamespacedName{
 						Name:      dr.Name,

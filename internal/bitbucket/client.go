@@ -237,7 +237,7 @@ func (c *Client) DeleteReviewerGroup(ctx context.Context, projectKey, repoSlug s
 		return err
 	}
 
-	if statusCode != http.StatusNoContent && statusCode != http.StatusOK {
+	if statusCode != http.StatusNoContent && statusCode != http.StatusOK && statusCode != http.StatusNotFound {
 		return fmt.Errorf("failed to delete reviewer group, status: %d, body: %s", statusCode, string(respBody))
 	}
 
@@ -418,7 +418,7 @@ func (c *Client) DeleteDefaultReviewerCondition(ctx context.Context, projectKey,
 		return err
 	}
 
-	if statusCode != http.StatusNoContent && statusCode != http.StatusOK {
+	if statusCode != http.StatusNoContent && statusCode != http.StatusOK && statusCode != http.StatusNotFound {
 		return fmt.Errorf("failed to delete default reviewer condition, status: %d, body: %s", statusCode, string(respBody))
 	}
 
